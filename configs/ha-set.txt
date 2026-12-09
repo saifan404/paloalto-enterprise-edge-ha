@@ -1,6 +1,6 @@
 # =====================================================================
 # HA configuration - active/passive pair PA-FW1 / PA-FW2
-# Target: PAN-OS 11.1 VM-Series. Both units must run the same PAN-OS
+# Target: PAN-OS 11.1.16-h14 VM-Series. Both units must run the same PAN-OS
 # version, the same licences and the same number of interfaces.
 #
 # HA settings are NOT synchronised between peers, so each unit gets its

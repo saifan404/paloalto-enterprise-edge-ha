@@ -1,6 +1,6 @@
 # =====================================================================
 # PA-FW1 base configuration - Acme Corp internet edge
-# Target: PAN-OS 11.1 (VM-Series, licensed), single vsys, legacy routing engine
+# Target: PAN-OS 11.1.16-h14 (VM-Series, licensed), single vsys, legacy routing engine
 #
 # HOW TO APPLY
 #   1. SSH to PA-FW1 management (192.168.100.11).

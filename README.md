@@ -4,7 +4,7 @@
 **Built:** Acme Corp's internet edge on an active/passive Palo Alto VM-Series HA pair with zone-based App-ID policy, NAT, User-ID, threat profiles and SSL decryption, plus a written change runbook (MOP).
 **Result:** planned failover measured at <measured value> lost pings and <measured value> failed HTTPS requests. *(Lab in progress: results are filled in only from measured output.)*
 
-**Skills and tools:** Palo Alto NGFW (PAN-OS 11.1) · High availability · App-ID · NAT · User-ID · SSL forward-proxy decryption · Threat Prevention / URL Filtering · Zone protection · Change management (MOP) · PNETLab · Cisco IOSv / vIOS-L2 · Windows Server AD
+**Skills and tools:** Palo Alto NGFW (PAN-OS 11.1.16-h14) · High availability · App-ID · NAT · User-ID · SSL forward-proxy decryption · Threat Prevention / URL Filtering · Zone protection · Change management (MOP) · PNETLab · Cisco IOSv / vIOS-L2 · Windows Server AD
 
 ## Architecture
 
