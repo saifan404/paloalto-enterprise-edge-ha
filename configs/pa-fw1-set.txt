@@ -1,0 +1,234 @@
+# =====================================================================
+# PA-FW1 base configuration - Acme Corp internet edge
+# Target: PAN-OS 11.1 (VM-Series, licensed), single vsys, legacy routing engine
+#
+# HOW TO APPLY
+#   1. SSH to PA-FW1 management (192.168.100.11).
+#   2. Enter configuration mode:   configure
+#   3. Paste one section at a time. Lines starting with # are comments
+#      and are ignored by the CLI if pasted (remove them if your terminal
+#      objects).
+#   4. Run:  validate full   then   commit
+#
+# STATUS: drafted from PAN-OS documentation, not yet validated on a device.
+# If the CLI rejects a line, note the line and the error and report it so
+# this file can be corrected.
+#
+# Credentials, licence keys and auth codes are NEVER stored in this file.
+# Steps that need a secret are marked [GUI] and done in the web UI.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# (a) Management settings
+# ---------------------------------------------------------------------
+set deviceconfig system hostname PA-FW1
+set deviceconfig system domain acme.lab
+# Confirm the PNETLab cloud gateway before committing (192.168.100.1 assumed)
+set deviceconfig system ip-address 192.168.100.11 netmask 255.255.255.0 default-gateway 192.168.100.1
+set deviceconfig system dns-setting servers primary 10.10.20.10
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.10.20.10
+set deviceconfig system timezone UTC
+set deviceconfig system login-banner "Authorised access only. Activity on this Acme Corp device is logged and monitored."
+
+set mgt-config password-complexity enabled yes
+set mgt-config password-complexity minimum-length 12
+set mgt-config password-complexity minimum-uppercase-letters 1
+set mgt-config password-complexity minimum-lowercase-letters 1
+set mgt-config password-complexity minimum-numeric-letters 1
+set mgt-config password-complexity minimum-special-characters 1
+set mgt-config password-complexity block-username-inclusion yes
+
+# ---------------------------------------------------------------------
+# Tags (used on rules for filtering and reporting)
+# ---------------------------------------------------------------------
+set tag outbound color color3 comments "Internal to internet"
+set tag inbound color color1 comments "Internet to DMZ"
+set tag internal color color6 comments "Between internal zones"
+set tag cleanup color color2 comments "Explicit deny and cleanup rules"
+
+# ---------------------------------------------------------------------
+# Address objects
+# ---------------------------------------------------------------------
+set address NET-USERS ip-netmask 10.10.10.0/24
+set address NET-SERVERS ip-netmask 10.10.20.0/24
+set address DC-01 ip-netmask 10.10.20.10/32
+set address WEB-DMZ-01 ip-netmask 172.16.10.10/32
+set address WEB-DMZ-01-PUBLIC ip-netmask 198.51.100.10/32
+set address ISP1-GW ip-netmask 198.51.100.1/32
+
+set service svc-tcp-443 protocol tcp port 443
+
+# ---------------------------------------------------------------------
+# (d) Zone protection profile for untrust (applied to the zone below)
+# Thresholds are PAN-OS default-style starting values for a lab, not tuned
+# against a measured baseline.
+# ---------------------------------------------------------------------
+set network profiles zone-protection-profile ZP-Untrust description "Flood and reconnaissance protection for internet-facing zone"
+set network profiles zone-protection-profile ZP-Untrust flood tcp-syn enable yes
+set network profiles zone-protection-profile ZP-Untrust flood tcp-syn syn-cookies alarm-rate 10000 activate-rate 10000 maximal-rate 40000
+set network profiles zone-protection-profile ZP-Untrust flood udp enable yes
+set network profiles zone-protection-profile ZP-Untrust flood udp red alarm-rate 10000 activate-rate 10000 maximal-rate 40000
+set network profiles zone-protection-profile ZP-Untrust flood icmp enable yes
+set network profiles zone-protection-profile ZP-Untrust flood icmp red alarm-rate 10000 activate-rate 10000 maximal-rate 40000
+set network profiles zone-protection-profile ZP-Untrust flood other-ip enable yes
+set network profiles zone-protection-profile ZP-Untrust flood other-ip red alarm-rate 10000 activate-rate 10000 maximal-rate 40000
+# Reconnaissance: 8001 host sweep, 8002 UDP port scan, 8003 TCP port scan
+set network profiles zone-protection-profile ZP-Untrust scan 8001 action block-ip track-by source duration 300
+set network profiles zone-protection-profile ZP-Untrust scan 8001 interval 10 threshold 100
+set network profiles zone-protection-profile ZP-Untrust scan 8002 action block-ip track-by source duration 300
+set network profiles zone-protection-profile ZP-Untrust scan 8002 interval 2 threshold 100
+set network profiles zone-protection-profile ZP-Untrust scan 8003 action block-ip track-by source duration 300
+set network profiles zone-protection-profile ZP-Untrust scan 8003 interval 2 threshold 100
+set network profiles zone-protection-profile ZP-Untrust discard-ip-spoof yes
+set network profiles zone-protection-profile ZP-Untrust discard-strict-source-routing yes
+set network profiles zone-protection-profile ZP-Untrust discard-loose-source-routing yes
+
+# Interface management profile: ping only (no web UI/SSH on data interfaces)
+set network profiles interface-management-profile MP-Ping-Only ping yes
+
+# ---------------------------------------------------------------------
+# (c) Layer 3 interfaces and subinterfaces
+# ---------------------------------------------------------------------
+set network interface ethernet ethernet1/1 layer3 ip 198.51.100.2/26
+set network interface ethernet ethernet1/1 comment "untrust - ISP1"
+
+set network interface ethernet ethernet1/2 layer3
+set network interface ethernet ethernet1/2 comment "trunk to core switch"
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 tag 10
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 ip 10.10.10.1/24
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 interface-management-profile MP-Ping-Only
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.10 comment "VLAN 10 users"
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 tag 20
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 ip 10.10.20.1/24
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 interface-management-profile MP-Ping-Only
+set network interface ethernet ethernet1/2 layer3 units ethernet1/2.20 comment "VLAN 20 servers"
+
+set network interface ethernet ethernet1/3 layer3 ip 172.16.10.1/24
+set network interface ethernet ethernet1/3 layer3 interface-management-profile MP-Ping-Only
+set network interface ethernet ethernet1/3 comment "dmz"
+
+# ---------------------------------------------------------------------
+# (b) Zones
+# ---------------------------------------------------------------------
+set zone untrust network layer3 ethernet1/1
+set zone untrust network zone-protection-profile ZP-Untrust
+set zone trust-users network layer3 ethernet1/2.10
+set zone trust-users enable-user-identification yes
+set zone trust-servers network layer3 ethernet1/2.20
+set zone dmz network layer3 ethernet1/3
+
+# ---------------------------------------------------------------------
+# (c) Virtual router and default route
+# ---------------------------------------------------------------------
+set network virtual-router default interface [ ethernet1/1 ethernet1/2.10 ethernet1/2.20 ethernet1/3 ]
+set network virtual-router default routing-table ip static-route DEFAULT-ISP1 destination 0.0.0.0/0
+set network virtual-router default routing-table ip static-route DEFAULT-ISP1 interface ethernet1/1
+set network virtual-router default routing-table ip static-route DEFAULT-ISP1 nexthop ip-address 198.51.100.1
+
+# ---------------------------------------------------------------------
+# (e) + (f) NAT. Order matters: U-turn rule first, then DNAT, then SNAT.
+# ---------------------------------------------------------------------
+# U-turn: internal users reach the DMZ site on its public address
+set rulebase nat rules DNAT-web-dmz-443-uturn from trust-users
+set rulebase nat rules DNAT-web-dmz-443-uturn to untrust
+set rulebase nat rules DNAT-web-dmz-443-uturn source NET-USERS
+set rulebase nat rules DNAT-web-dmz-443-uturn destination WEB-DMZ-01-PUBLIC
+set rulebase nat rules DNAT-web-dmz-443-uturn service svc-tcp-443
+set rulebase nat rules DNAT-web-dmz-443-uturn source-translation dynamic-ip-and-port interface-address interface ethernet1/3
+set rulebase nat rules DNAT-web-dmz-443-uturn destination-translation translated-address WEB-DMZ-01
+set rulebase nat rules DNAT-web-dmz-443-uturn description "Hairpin: users to public web address"
+
+# Publish the DMZ web server on TCP 443 only
+set rulebase nat rules DNAT-web-dmz-443 from untrust
+set rulebase nat rules DNAT-web-dmz-443 to untrust
+set rulebase nat rules DNAT-web-dmz-443 source any
+set rulebase nat rules DNAT-web-dmz-443 destination WEB-DMZ-01-PUBLIC
+set rulebase nat rules DNAT-web-dmz-443 service svc-tcp-443
+set rulebase nat rules DNAT-web-dmz-443 destination-translation translated-address WEB-DMZ-01
+set rulebase nat rules DNAT-web-dmz-443 description "Inbound HTTPS to WEB-DMZ-01"
+
+# Outbound source NAT (dynamic IP and port) for users and servers
+set rulebase nat rules SNAT-internal-to-internet from [ trust-users trust-servers ]
+set rulebase nat rules SNAT-internal-to-internet to untrust
+set rulebase nat rules SNAT-internal-to-internet source [ NET-USERS NET-SERVERS ]
+set rulebase nat rules SNAT-internal-to-internet destination any
+set rulebase nat rules SNAT-internal-to-internet service any
+set rulebase nat rules SNAT-internal-to-internet source-translation dynamic-ip-and-port interface-address interface ethernet1/1
+set rulebase nat rules SNAT-internal-to-internet description "Hide internal subnets behind ethernet1/1"
+
+# ---------------------------------------------------------------------
+# (i) [LICENCE] Security profiles and profile group
+# Uses predefined AV / anti-spyware / vulnerability profiles plus a custom
+# URL filtering profile. Needs active Threat Prevention and URL licences.
+# ---------------------------------------------------------------------
+set profiles url-filtering URL-Acme block [ malware phishing command-and-control grayware ransomware ]
+set profiles url-filtering URL-Acme alert [ newly-registered-domain hacking proxy-avoidance-and-anonymizers ]
+set profile-group PG-Default virus default
+set profile-group PG-Default spyware strict
+set profile-group PG-Default vulnerability strict
+set profile-group PG-Default url-filtering URL-Acme
+
+# ---------------------------------------------------------------------
+# (g) + (h) Security policy
+# Naming: <src-zone>-to-<dst-zone>-<purpose>
+# Every allow rule: App-ID, service application-default, PG-Default,
+# log at session end. Destination zone is post-NAT, address is pre-NAT.
+# ---------------------------------------------------------------------
+# Explicit block of risky apps (clear rule name in the deny log)
+set rulebase security rules trust-users-to-untrust-block-risky from trust-users to untrust source NET-USERS destination any source-user any application [ bittorrent tor ] service application-default action deny log-end yes tag cleanup description "Block P2P and anonymisers"
+
+set rulebase security rules trust-users-to-untrust-web from trust-users to untrust source NET-USERS destination any source-user any application [ ssl web-browsing ] service application-default action allow log-end yes tag outbound description "User web browsing"
+set rulebase security rules trust-users-to-untrust-web profile-setting group PG-Default
+
+set rulebase security rules trust-users-to-untrust-icmp-test from trust-users to untrust source NET-USERS destination any source-user any application [ ping traceroute ] service application-default action allow log-end yes tag outbound description "ICMP for failover testing"
+set rulebase security rules trust-users-to-untrust-icmp-test profile-setting group PG-Default
+
+set rulebase security rules trust-users-to-trust-servers-ad from trust-users to trust-servers source NET-USERS destination DC-01 source-user any application [ dns kerberos ldap msrpc ms-ds-smb netbios-ss ntp ] service application-default action allow log-end yes tag internal description "Domain services for users"
+set rulebase security rules trust-users-to-trust-servers-ad profile-setting group PG-Default
+
+# (h) Group-based rule: only IT-Admins may SSH to servers (WEB-DMZ-01 is the Linux server in this lab)
+set rulebase security rules trust-users-to-dmz-ssh-itadmins from trust-users to dmz source NET-USERS destination WEB-DMZ-01 source-user "cn=it-admins,cn=users,dc=acme,dc=lab" application ssh service application-default action allow log-end yes tag internal description "SSH to servers for IT-Admins group only"
+set rulebase security rules trust-users-to-dmz-ssh-itadmins profile-setting group PG-Default
+
+# Hairpin: users reach the DMZ site via its public address (post-NAT zone dmz)
+set rulebase security rules trust-users-to-dmz-web-https from trust-users to dmz source NET-USERS destination WEB-DMZ-01-PUBLIC source-user any application ssl service application-default action allow log-end yes tag internal description "Users to published web site via NAT address"
+set rulebase security rules trust-users-to-dmz-web-https profile-setting group PG-Default
+
+set rulebase security rules trust-servers-to-untrust-dns-ntp from trust-servers to untrust source DC-01 destination any source-user any application [ dns ntp ] service application-default action allow log-end yes tag outbound description "DC forwarders and time"
+set rulebase security rules trust-servers-to-untrust-dns-ntp profile-setting group PG-Default
+
+set rulebase security rules untrust-to-dmz-web-https from untrust to dmz source any destination WEB-DMZ-01-PUBLIC source-user any application ssl service application-default action allow log-end yes tag inbound description "Published HTTPS to WEB-DMZ-01"
+set rulebase security rules untrust-to-dmz-web-https profile-setting group PG-Default
+
+# Explicit deny-all with logging (the predefined interzone-default does not log)
+set rulebase security rules any-to-any-deny-all from any to any source any destination any source-user any application any service any action deny log-start no log-end yes tag cleanup description "Explicit cleanup rule - log every denied session"
+
+# ---------------------------------------------------------------------
+# (h) User-ID, agentless via WMI to DC-01   [GUI - needs credentials]
+#   Device > Server Profiles > LDAP > Add "LDAP-ACME":
+#       server DC-01 10.10.20.10 port 389, type active-directory,
+#       base DN dc=acme,dc=lab, bind DN svc-userid@acme.lab (password typed in GUI only)
+#   Device > User Identification > Group Mapping Settings > Add "GM-ACME":
+#       server profile LDAP-ACME, Group Include List: cn=it-admins,cn=users,dc=acme,dc=lab
+#   Device > User Identification > User Mapping > Palo Alto Networks User-ID Agent Setup:
+#       Server Monitor Account: acme\svc-userid (password typed in GUI only), domain DNS name acme.lab
+#   Device > User Identification > User Mapping > Server Monitoring > Add:
+#       name DC-01, type Microsoft Active Directory, transport WMI, network address 10.10.20.10, enabled
+#   On DC-01: add svc-userid to the "Event Log Readers" and "Distributed COM Users"
+#   groups and allow WMI (DCOM) from 10.10.20.1 in Windows Firewall.
+# ---------------------------------------------------------------------
+
+# ---------------------------------------------------------------------
+# (j) SSL forward-proxy decryption for trust-users
+# Step 1 (operational mode, not configure):
+#   request certificate generate certificate-name Acme-Lab-Root-CA name "Acme Lab Root CA" algorithm RSA rsa-nbits 2048 ca yes
+#   request certificate generate certificate-name Acme-Lab-Untrust-CA name "Acme Lab UNTRUSTED CA" algorithm RSA rsa-nbits 2048 ca yes
+# Step 2 [GUI]: Device > Certificates: tick "Forward Trust Certificate" on
+#   Acme-Lab-Root-CA and "Forward Untrust Certificate" on Acme-Lab-Untrust-CA.
+#   Export Acme-Lab-Root-CA (certificate only, no key) and push it to clients
+#   as a trusted root via GPO on DC-01.
+# Step 3: rules below (no-decrypt first).
+# ---------------------------------------------------------------------
+set rulebase decryption rules no-decrypt-financial from trust-users to untrust source NET-USERS destination any source-user any service any category financial-services action no-decrypt description "Privacy: do not decrypt banking"
+set rulebase decryption rules decrypt-users-outbound from trust-users to untrust source NET-USERS destination any source-user any service any category any action decrypt type ssl-forward-proxy description "Forward proxy for user internet traffic"
+set rulebase decryption rules decrypt-users-outbound profile default

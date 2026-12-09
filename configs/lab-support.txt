@@ -1,0 +1,73 @@
+! =====================================================================
+! Supporting lab devices (not part of the firewall build).
+! Starter configs so the topology works end to end.
+! =====================================================================
+
+! ---------------------------------------------------------------------
+! ISP1 - Cisco IOSv
+! ---------------------------------------------------------------------
+hostname ISP1
+no ip domain-lookup
+interface GigabitEthernet0/0
+ description To PA-FW1/PA-FW2 ethernet1/1 (untrust bridge)
+ ip address 198.51.100.1 255.255.255.192
+ no shutdown
+interface GigabitEthernet0/1
+ description To internet host
+ ip address 198.51.100.65 255.255.255.192
+ no shutdown
+! Return route for the published web address is not needed:
+! 198.51.100.10 sits inside 198.51.100.0/26 and the firewall answers ARP for it.
+end
+
+! ---------------------------------------------------------------------
+! CORE-SW1 - Cisco vIOS-L2
+! ---------------------------------------------------------------------
+hostname CORE-SW1
+vlan 10
+ name USERS
+vlan 20
+ name SERVERS
+interface GigabitEthernet0/0
+ description To PA-FW1 ethernet1/2
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+ switchport nonegotiate
+ no shutdown
+interface GigabitEthernet0/1
+ description To PA-FW2 ethernet1/2
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+ switchport nonegotiate
+ no shutdown
+interface GigabitEthernet0/2
+ description CLIENT-01
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ no shutdown
+interface GigabitEthernet0/3
+ description DC-01
+ switchport mode access
+ switchport access vlan 20
+ spanning-tree portfast
+ no shutdown
+end
+
+# ---------------------------------------------------------------------
+# Internet host (Linux, 198.51.100.100/26, gw 198.51.100.65)
+# ---------------------------------------------------------------------
+# sudo apt install -y nginx         # serves http://198.51.100.100
+# (optional HTTPS) sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+#   -keyout /etc/ssl/private/lab.key -out /etc/ssl/certs/lab.crt -subj "/CN=internet-host.example"
+
+# ---------------------------------------------------------------------
+# WEB-DMZ-01 (Linux, 172.16.10.10/24, gw 172.16.10.1)
+# ---------------------------------------------------------------------
+# sudo apt install -y nginx openssh-server
+# sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+#   -keyout /etc/ssl/private/web.key -out /etc/ssl/certs/web.crt -subj "/CN=www.acme.example"
+# Add an nginx server block listening on 443 with that certificate.
+# Never commit the generated .key files.

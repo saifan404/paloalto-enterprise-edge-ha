@@ -1,0 +1,113 @@
+# =====================================================================
+# HA configuration - active/passive pair PA-FW1 / PA-FW2
+# Target: PAN-OS 11.1 VM-Series. Both units must run the same PAN-OS
+# version, the same licences and the same number of interfaces.
+#
+# HA settings are NOT synchronised between peers, so each unit gets its
+# own section. Apply PA-FW1 first, then PA-FW2. Commit on both.
+#
+# STATUS: drafted from PAN-OS documentation, not yet validated on a device.
+# =====================================================================
+
+# =====================================================================
+# PA-FW1  (preferred active: lower device priority wins)
+# =====================================================================
+set network interface ethernet ethernet1/4 ha
+set network interface ethernet ethernet1/5 ha
+
+set deviceconfig high-availability enabled yes
+set deviceconfig high-availability group group-id 1
+set deviceconfig high-availability group description "Acme edge HA pair"
+set deviceconfig high-availability group peer-ip 10.255.1.2
+set deviceconfig high-availability group mode active-passive passive-link-state auto
+set deviceconfig high-availability group configuration-synchronization enabled yes
+
+# Election: preemption disabled, so a recovered unit does not take traffic back
+set deviceconfig high-availability group election-option device-priority 100
+set deviceconfig high-availability group election-option preemptive no
+set deviceconfig high-availability group election-option heartbeat-backup yes
+
+# HA1 (control) and HA2 (data / session sync)
+set deviceconfig high-availability interface ha1 port ethernet1/4
+set deviceconfig high-availability interface ha1 ip-address 10.255.1.1
+set deviceconfig high-availability interface ha1 netmask 255.255.255.252
+set deviceconfig high-availability interface ha2 port ethernet1/5
+set deviceconfig high-availability interface ha2 ip-address 10.255.2.1
+set deviceconfig high-availability interface ha2 netmask 255.255.255.252
+set deviceconfig high-availability group state-synchronization enabled yes
+set deviceconfig high-availability group state-synchronization transport ethernet
+
+# Link monitoring: fail over if untrust or the trust trunk goes down
+set deviceconfig high-availability group monitoring link-monitoring enabled yes
+set deviceconfig high-availability group monitoring link-monitoring failure-condition any
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge enabled yes
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge failure-condition any
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge interface [ ethernet1/1 ethernet1/2 ]
+
+# Path monitoring: fail over if the ISP gateway stops answering
+set deviceconfig high-availability group monitoring path-monitoring enabled yes
+set deviceconfig high-availability group monitoring path-monitoring failure-condition any
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default enabled yes
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default failure-condition any
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default destination-ip-group ISP1-GW destination-ip 198.51.100.1
+
+# =====================================================================
+# PA-FW2  (preferred passive)
+# Apply on PA-FW2 only. Management settings are device-specific and do
+# not sync, so they are set here too.
+#
+# PA-FW2 has no base config yet, so the monitoring lines may fail
+# validation (interfaces or the "default" virtual router not defined).
+# If that happens: commit everything above the "Link monitoring" block
+# first, let PA-FW1 sync its config across (see end of file), then paste
+# the monitoring lines on PA-FW2 and commit again.
+# =====================================================================
+set deviceconfig system hostname PA-FW2
+set deviceconfig system domain acme.lab
+set deviceconfig system ip-address 192.168.100.12 netmask 255.255.255.0 default-gateway 192.168.100.1
+set deviceconfig system dns-setting servers primary 10.10.20.10
+set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.10.20.10
+set deviceconfig system timezone UTC
+
+set network interface ethernet ethernet1/4 ha
+set network interface ethernet ethernet1/5 ha
+
+set deviceconfig high-availability enabled yes
+set deviceconfig high-availability group group-id 1
+set deviceconfig high-availability group description "Acme edge HA pair"
+set deviceconfig high-availability group peer-ip 10.255.1.1
+set deviceconfig high-availability group mode active-passive passive-link-state auto
+set deviceconfig high-availability group configuration-synchronization enabled yes
+
+set deviceconfig high-availability group election-option device-priority 110
+set deviceconfig high-availability group election-option preemptive no
+set deviceconfig high-availability group election-option heartbeat-backup yes
+
+set deviceconfig high-availability interface ha1 port ethernet1/4
+set deviceconfig high-availability interface ha1 ip-address 10.255.1.2
+set deviceconfig high-availability interface ha1 netmask 255.255.255.252
+set deviceconfig high-availability interface ha2 port ethernet1/5
+set deviceconfig high-availability interface ha2 ip-address 10.255.2.2
+set deviceconfig high-availability interface ha2 netmask 255.255.255.252
+set deviceconfig high-availability group state-synchronization enabled yes
+set deviceconfig high-availability group state-synchronization transport ethernet
+
+set deviceconfig high-availability group monitoring link-monitoring enabled yes
+set deviceconfig high-availability group monitoring link-monitoring failure-condition any
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge enabled yes
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge failure-condition any
+set deviceconfig high-availability group monitoring link-monitoring link-group LG-Edge interface [ ethernet1/1 ethernet1/2 ]
+
+set deviceconfig high-availability group monitoring path-monitoring enabled yes
+set deviceconfig high-availability group monitoring path-monitoring failure-condition any
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default enabled yes
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default failure-condition any
+set deviceconfig high-availability group monitoring path-monitoring path-group virtual-router default destination-ip-group ISP1-GW destination-ip 198.51.100.1
+
+# =====================================================================
+# After both commits (operational mode on PA-FW1):
+#   show high-availability state
+#   request high-availability sync-to-remote running-config
+#   show high-availability state-synchronization
+# Expect: PA-FW1 active, PA-FW2 passive, running config synchronised.
+# =====================================================================

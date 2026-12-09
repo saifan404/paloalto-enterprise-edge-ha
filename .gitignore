@@ -1,0 +1,16 @@
+# Raw exports before sanitising: never commit
+raw/
+*.unl
+*-raw.txt
+*.xml.bak
+# Licence and auth artefacts
+*.key
+*.pem
+*.p12
+*authcode*
+*licen*e-key*
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.venv/
